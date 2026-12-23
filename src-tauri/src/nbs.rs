@@ -21,6 +21,8 @@ pub const CS: &str = "change_shift_filing";
 pub const LEAVE: &str = "leave_filing";
 const CUSTOMER: &str = "315 CORPORATE OFFICE";
 pub const PENDING: &str = "For Approval";
+/// NBS answers reads in under a second; one still unfinished after this has stalled.
+const FIRST_TRY: Duration = Duration::from_secs(5);
 
 // ---- errors ----
 
@@ -409,8 +411,27 @@ impl Nbs {
 
     async fn get<T: DeserializeOwned>(&self, path: &str) -> Res<T> {
         let token = self.token().await?;
-        let r = self.http.get(format!("{API_BASE}/{path}")).header("x-auth-token", token).send().await?;
-        Ok(Self::checked(r).await?.json().await?)
+        Self::get_from(&self.http, &format!("{API_BASE}/{path}"), &token, FIRST_TRY).await
+    }
+
+    /// A GET that survives a stalled answer. The company network drops packets of exactly 1395
+    /// bytes, so an unlucky answer never finishes; asking again unzipped changes its packet sizes.
+    async fn get_from<T: DeserializeOwned>(http: &reqwest::Client, url: &str, token: &str, first_try: Duration) -> Res<T> {
+        let ask = || http.get(url).header("x-auth-token", token);
+        match Self::fetch(ask().timeout(first_try)).await {
+            Err(e) if e.is_timeout() && !e.is_connect() => {
+                Self::fetch(ask().header("accept-encoding", "identity").header("connection", "close")).await?
+            }
+            answer => answer?,
+        }
+    }
+
+    /// Outer error: the network. Inner error: NBS's own refusal.
+    async fn fetch<T: DeserializeOwned>(request: reqwest::RequestBuilder) -> Result<Res<T>, reqwest::Error> {
+        Ok(match Self::checked(request.send().await?).await {
+            Ok(r) => Ok(r.json().await?),
+            Err(e) => Err(e),
+        })
     }
 
     /// POST that reports NBS's refusal as `Ok(Err(message))` so one kind failing
@@ -590,6 +611,7 @@ pub fn cs_payload(me: &Me, date: &str, shift_id: i64, shift_name: &str, reason: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::Datelike;
 
     fn me() -> Me {
         Me {
@@ -672,6 +694,41 @@ mod tests {
         assert!(deletable("CS", None).is_err());
     }
 
+    /// The company network drops packets of exactly 1395 bytes, so an answer whose last packet
+    /// is that size never finishes, however often the same request is repeated.
+    #[test]
+    fn a_stalled_answer_is_asked_for_again_in_another_shape() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/filings", server.local_addr().unwrap());
+        let nbs = std::thread::spawn(move || {
+            let mut open = Vec::new(); // a stalled connection stays open
+            let mut asked = Vec::new();
+            for whole in [false, true] {
+                let (mut c, _) = server.accept().unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    let mut byte = [0];
+                    c.read_exact(&mut byte).unwrap();
+                    request.push(byte[0]);
+                }
+                asked.push(String::from_utf8(request).unwrap().to_lowercase());
+                let body = if whole { "[1,2]" } else { "[1," };
+                write!(c, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n{body}").unwrap();
+                open.push(c);
+            }
+            asked
+        });
+        let http = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap();
+        let got: Vec<i64> =
+            tauri::async_runtime::block_on(Nbs::get_from(&http, &url, "t", Duration::from_millis(300))).unwrap();
+        assert_eq!(got, [1, 2]);
+        let asked = nbs.join().unwrap();
+        assert!(asked[0].contains("accept-encoding: gzip"), "{}", asked[0]);
+        assert!(asked[1].contains("accept-encoding: identity") && asked[1].contains("connection: close"), "{}", asked[1]);
+        assert!(asked.iter().all(|r| r.contains("x-auth-token: t")));
+    }
+
     /// Read-only check against the real NBS (needs ZeroTier); never files or deletes:
     /// `NBS_USER=... NBS_PASS=... cargo test live -- --ignored --nocapture`
     /// (without NBS_USER/NBS_PASS it uses the app's remembered login).
@@ -689,15 +746,18 @@ mod tests {
             assert!(me.employee_id > 0 && !me.employee_name.is_empty());
             let profile = nbs.profile().await.unwrap();
             assert!(!profile.employee_code.is_empty());
-            let today = chrono::Local::now().date_naive().format("%Y-%m-%d").to_string();
-            let month_start = format!("{}-01", &today[..7]);
-            let obs = nbs.ob_filings(&month_start, &today).await.unwrap();
-            let css = nbs.cs_filings(&month_start, &today).await.unwrap();
-            let leaves = nbs.leave_filings(&month_start, &today).await.unwrap();
+            // The board's own range: the whole current period, future days included.
+            let today = chrono::Local::now().date_naive();
+            let half = if today.day() <= 15 { 1 } else { 2 };
+            let p = crate::summary::make_period(today.year(), today.month(), half).unwrap();
+            let (from, to) = (p.start.to_string(), p.end.to_string());
+            let obs = nbs.ob_filings(&from, &to).await.unwrap();
+            let css = nbs.cs_filings(&from, &to).await.unwrap();
+            let leaves = nbs.leave_filings(&from, &to).await.unwrap();
             let shifts = nbs.shifts().await.unwrap();
             assert!(!shifts.is_empty());
             find_customer(&nbs.customers().await.unwrap(), "").unwrap();
-            println!("ok: {} OB, {} CS, {} leave this month, {} shifts", obs.len(), css.len(), leaves.len(), shifts.len());
+            println!("ok: {} OB, {} CS, {} leave this period, {} shifts", obs.len(), css.len(), leaves.len(), shifts.len());
         });
     }
 
