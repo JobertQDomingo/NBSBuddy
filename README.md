@@ -6,8 +6,9 @@ Your daily NBS sidekick: file your work-from-home **Official Business (OB)** and
 
 ## What it does
 
-- **Board:** every day of the semi-monthly payroll period (1–15, 16–end) with one verdict: *Done*, *Waiting*, *Due today* or *Needs action* (missing, disapproved, or OB times that don't match the shift). A status strip says how many days need action before cutoff.
+- **Board:** every day of the semi-monthly payroll period (1–15, 16–end) with one verdict: *Done*, *Waiting*, *Due today* or *Needs action* (missing, disapproved, or OB times that don't match the shift), or *Holiday* when you marked it. A status strip says how many days need action before cutoff.
 - **Leave:** your NBS leave filings show on the board (read-only; file leave in NBS). A whole-day leave stands in for OB + CS; a half day still needs both. A disapproved leave needs action like any other filing.
+- **Holidays:** open a weekday with nothing filed, turn on *Holiday* at the bottom left (a Holiday Note is optional) and press **Mark as holiday**. The day stops needing action and leaves the workday count. Marks are saved on this PC only, never sent to NBS; if a filing shows up on that day, its real status shows instead.
 - **File CS/OB** (the lemon + button, or Ctrl+N): pick the shift, and the OB times and hours come from it. It files both, skipping whichever NBS already has. Weekends ask first.
 - **Delete:** open a filed day and delete its OB and/or CS while NBS still has them *For Approval*, then file again.
 - **Sign-in:** your NBS account. "Remember me" keeps the login in Windows Credential Manager so the app signs in by itself next time. Log out forgets it.

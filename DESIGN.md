@@ -144,6 +144,9 @@ components:
   status-pill-due-today:
     backgroundColor: "{colors.lemon}"
     textColor: "{colors.ink}"
+  status-pill-holiday:
+    backgroundColor: "{colors.canvas}"
+    textColor: "{colors.ink}"
   status-pill-needs-action:
     backgroundColor: "{colors.tomato}"
     textColor: "{colors.ink}"
@@ -196,8 +199,8 @@ Payroll is a loud, flat sticker board. Every element has a thick ink outline. Bl
 - Indigo (#3d2bff) is used only for focus rings and the selected-row outline.
 - Archivo throughout, with Archivo Expanded Black for the scale-contrast headline.
 - Outline weight carries urgency: 2px at rest, 3px for needs-action, 4px for today.
-- App controls drop onto their shadow in one step, with no transition. State changes never animate.
-- Motion lives in two places only, onboarding and the download page: stickers are slapped onto the board, the day row lands on one downbeat, and Buddy blinks and watches the pointer.
+- App controls drop onto their shadow in one step, with no transition. State changes never animate, except the Holiday switch.
+- Motion lives in two places (plus the Holiday switch), onboarding and the download page: stickers are slapped onto the board, the day row lands on one downbeat, and Buddy blinks and watches the pointer.
 - Buddy speaks: the mascot beside a sticker speech bubble whose tail points at him, in onboarding and in every section of the download page.
 
 Tokens and shared components live in [src/app.css](src/app.css); each screen is a Svelte file in [src/](src/). The design started as the Sticker Board theme of the earlier Qt app (FilingsValidator) and carries over unchanged. The download page ([docs/index.html](docs/index.html), GitHub Pages) is one static file that restates the same tokens in its own `:root`, adds two easing tokens (`--land`, `--out`), and runs its own larger type scale.
@@ -218,10 +221,10 @@ Tokens and shared components live in [src/app.css](src/app.css); each screen is 
 - **Tomato** (#ff5a4e): Needs action, error notes, and the danger headline.
 
 ### Row washes (the Note column always says why in words)
-- **#ebe4ff:** weekend and upcoming rows (text recedes to muted).
+- **#ebe4ff:** weekend, holiday and upcoming rows (text recedes to muted).
 - **#fff09a:** late, undertime, and due-today rows.
 - **#ffcdc6:** needs-action rows.
-- Precedence: needs action > due today or late/undertime > weekend or upcoming > plain.
+- Precedence: needs action > due today or late/undertime > weekend, holiday or upcoming > plain.
 
 ### Interaction
 - **Indigo** (#3d2bff): 3px focus rings, the selected-row outline, the focused table frame, and the calendar selection (white text on it). Never used for status or decoration.
@@ -269,12 +272,14 @@ The File CS/OB dialog is one column with 16px margins and 12px gaps, at least 48
 5. A tomato error sticker.
 6. A tomato **Delete OB/CS…** button at the left when the date has a filing still *For Approval*, then the lemon **File CS/OB** and **Cancel** at the right. On a fully filed date every field is read-only and only Delete and **Close** remain.
 
+On a weekday with nothing filed, the **Holiday** switch sits at the left of the last row, across from the primary button. Switched on, a **Holiday Note** field opens above it; everything to file goes flat, dashed and struck through (the date stays usable), and the search hint folds away so the switch barely moves. The primary button reads **Mark as holiday**, **Save note**, or **Remove holiday** (switched off on a marked day).
+
 Both cards share one label column.
 
 **Onboarding** (first run, inside the fixed window) is a two-column grid (320px and up to 620px), centered, with a 64px gap and 32px padding:
 1. **Buddy** at 300px, tilted -6deg, right-aligned in the first column.
 2. **The bubble:** a white card (5px shadow, 480px minimum height, 36px x 40px padding) with a tail on its left edge pointing at Buddy. It holds one step at a time, then the footer: step dots on the left (14px squares, 4px radius, Lemon for the current step), a **Back** link from the second step on, and one primary button that reads **Next** and finally **Sign in**. It stays one button so keyboard focus stays put; the arrow keys also step.
-3. **The four steps:** hello, with today's line and today's real period as a row of day tiles (today Lemon with a 4px border, upcoming dashed, CUTOFF on the last workday); ZeroTier, with a live "NBS is reachable" check (Mint, or Tomato with Check again); read the board (the four verdict pills, then how to file and delete); meet the buttons (the three header icons in 40px tiles with their keycaps, then Ctrl + Enter).
+3. **The four steps:** hello, with today's line and today's real period as a row of day tiles (today Lemon with a 4px border, upcoming dashed, CUTOFF on the last workday); ZeroTier, with a live "NBS is reachable" check (Mint, or Tomato with Check again); read the board (the five verdict pills, then how to file and delete); meet the buttons (the three header icons in 40px tiles with their keycaps, then Ctrl + Enter).
 
 **The download page** is one long column, 1280px max with a `clamp(16px, 3vw, 40px)` gutter. Sections are told apart by their ground, not by rules: lilac canvas (hero, what you get, close), Surface Alt (how fast, install) and white Surface (is it safe). Section padding is `clamp(80px, 11vw, 170px)`. Asymmetric two-column grids pair Buddy's answer with the real app; captures and stickers sit at slight tilts (1-3deg either way), and the four verdict stickers are pinned over the board capture. At 900px every grid becomes one column, the nav links hide and the pins become a plain list; at 520px the type steps down.
 - **Captures** are the real app screens (board, File CS/OB, sign-in, Settings) rendered at 2x with sample data, in `docs/assets/*.webp`, each with a `.webp.json` stating its origin. The footer says "Screens show sample data."
@@ -321,6 +326,7 @@ One verdict per day, painted as a sticker centered in the Status cell. It has a 
 - **Done** (Mint): OB and CS are both approved, plus the leave if there is one. A whole-day leave stands in for OB and CS.
 - **Waiting** (white): filed and awaiting approval.
 - **Due today** (Lemon): today, not fully filed.
+- **Holiday** (Lilac Canvas): a weekday marked as a holiday on this PC, with nothing filed. Its row takes the weekend wash.
 - **Needs action** (Tomato): a past workday missing OB or CS, a disapproved filing (leave included), or a time mismatch.
 
 Weekend and upcoming days get no pill. The tooltip shows the OB and CS statuses and the customer, then the leave when there is one. Leave is read from NBS only; the app never files it.
@@ -331,6 +337,7 @@ Weekend and upcoming days get no pill. The tooltip shows the OB and CS statuses 
 - **Day rail:** one 32×42 tile per workday, 5px apart, each with a 2px shadow.
   - Done is Mint, Waiting is white, and Needs action is Tomato with a 3px outline.
   - Today is white with a 4px outline.
+  - A holiday is Lilac Canvas with a solid outline.
   - Upcoming tiles are dashed and transparent, with no shadow.
   - A **disapproved day is struck through** with a 2.5px round-cap diagonal, not removed.
   - The cutoff tile carries an Ink tag with Lemon "CUTOFF" text.
@@ -366,7 +373,7 @@ Buddy beside a white sticker speech bubble (2px Ink, 12px radius, 5px shadow) wh
 `kbd` is a tiny sticker: white, 2px Ink, 6px radius, 2px hard shadow, 0 x 6px padding, 12px / 800 (15px on the download page). One key per cap, joined by a plain " + " ("Ctrl + N"). Used wherever a shortcut is named in onboarding and on the page.
 
 ### Motion (onboarding and the download page only)
-One grammar, used in two places. Nothing on the board, in dialogs or in sign-in animates.
+One grammar, used in two places. Nothing on the board, in dialogs or in sign-in animates, with one exception the user asked for: the **Holiday switch** in File CS/OB. Its knob slides and draws a check while the filing fields fade out and the note opens, all in 0.2s; under reduced motion it is instant.
 - **The slap** (signature): a sticker arrives lifted (-16px, -20px, scale 1.06) and lands on its shadow with a weighted overshoot: `backOut` in Svelte, `cubic-bezier(.34, 1.56, .64, 1)` (`--land`) on the page. In onboarding, Buddy and the bubble's content slap again on every step (560ms, the content 70ms behind Buddy), and legend pills and button rows follow at 110ms intervals. On the page each sticker slaps once as it scrolls into view (620ms, 110ms stagger).
 - **The beat:** today's day row lands on one downbeat. Every tile drops from -30px (-34px on the page) at -8deg with a small delay of its own (0-80ms, from a sine), so the row leans together instead of marching. 700ms in onboarding, 800ms on the page.
 - **Buddy alive:** a blink every 5.2s (the eyes squash to 12% height for a moment), and eyes that follow the pointer by a few pixels, easing over 0.35s with `cubic-bezier(.16, 1, .3, 1)` (`--out`). In the app this is the `alive` prop on [src/Buddy.svelte](src/Buddy.svelte), used only by onboarding; the header and sign-in Buddies stay still. On the page every Buddy blinks, and the eyes follow only with a fine pointer.
@@ -417,7 +424,7 @@ Native modal `<dialog>`s on the lilac canvas with a 5px shadow: title in display
 
 ### Don't:
 - **Don't** blur a shadow, add a glow, or add a gradient. Shadows are hard Ink offsets only.
-- **Don't** animate state changes or add transitions to app controls. Press is one step. Motion belongs to onboarding and the download page, and only as the slap, the beat or Buddy.
+- **Don't** animate state changes or add transitions to app controls (the Holiday switch is the one exception). Press is one step. Motion belongs to onboarding and the download page, and only as the slap, the beat or Buddy.
 - **Don't** use indigo for status, or use Mint, Lemon or Tomato for decoration.
 - **Don't** let color be the only signal on a row or a sticker.
 - **Don't** introduce a second typeface or use font glyphs or emoji as icons.

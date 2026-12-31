@@ -127,7 +127,7 @@
     return { update: run, destroy: () => ro.disconnect() };
   }
 
-  const pillKind: Record<Verdict, string> = { "": "", Done: "done", Waiting: "", "Due today": "due", "Needs action": "act" };
+  const pillKind: Record<Verdict, string> = { "": "", Done: "done", Waiting: "", "Due today": "due", "Needs action": "act", Holiday: "holiday" };
 
   function rowFor(date: string): Row | undefined {
     return view?.rows.find((r) => r.date === date);
@@ -170,6 +170,13 @@
     if (note) fileDate = null; // all went through: done here
     selected = date;
     load(note);
+  }
+
+  /** Resolves once the board shows the change; a removed holiday keeps the dialog open to file the day. */
+  function holidayChanged(date: string, name: string | null) {
+    if (name !== null) fileDate = null;
+    selected = date;
+    return load(name === null ? `${dayLabel(date)} is a workday again.` : `Marked ${dayLabel(date)} as a holiday on this PC.`);
   }
 
   function deleted(date: string, kinds: string[]) {
@@ -290,6 +297,7 @@
     onclose={() => (fileDate = null)}
     onfiled={filed}
     ondeleted={deleted}
+    onholiday={holidayChanged}
     onerror={failed}
     onsettings={() => (showSettings = true)}
   />
@@ -444,6 +452,9 @@
   .tile.act {
     background: var(--tomato);
     border-width: 3px;
+  }
+  .tile.holiday {
+    background: var(--canvas);
   }
   .tile.up {
     border-style: dashed;

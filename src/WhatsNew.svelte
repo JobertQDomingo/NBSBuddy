@@ -6,7 +6,7 @@
    * Every release with a new feature adds its own steps here (RELEASING.md): one per feature of that version only,
    * each with a small demo drawn with the board's stickers, then its version appended below. Old steps stay.
    */
-  const VERSIONS = ["0.3.0", "0.3.0", "0.3.0"];
+  const VERSIONS = ["0.3.0", "0.3.0", "0.3.0", "0.4.0"];
   export const LATEST = VERSIONS[VERSIONS.length - 1];
   const after = (v: string, seen: string) => v.localeCompare(seen, undefined, { numeric: true }) > 0;
   /** Steps this PC hasn't seen. Nothing saved means an update from 0.2.0, which had no What's new: all of them. */
@@ -60,7 +60,7 @@
           <tr><td>{day(2)}</td><td><span class="pill act">Needs action</span></td><td>Vacation Leave (half day) · Not filed</td></tr>
         </tbody>
       </table>
-    {:else}
+    {:else if steps[step] === 2}
       <h1 class="display">I update myself.</h1>
       <p>When a new version is out, you get it without downloading anything.</p>
       <ul class="ways">
@@ -73,6 +73,19 @@
           <span><b>Your call:</b> turn automatic updates off in Settings, and this button shows up on the board instead.</span>
         </li>
       </ul>
+    {:else}
+      <h1 class="display">Holidays stay calm.</h1>
+      <p>
+        No work, nothing to file? Open the day, turn on <b>Holiday</b> and press <b>Mark as holiday</b>. It stops asking for
+        action and leaves your workday count. The mark stays on this PC; NBS isn't told.
+      </p>
+      <table class="mini" in:slap={{ delay: 180 }}>
+        <thead><tr><th>Date</th><th>Status</th><th>Note</th></tr></thead>
+        <tbody>
+          <tr><td>{day(0)}</td><td><span class="pill done">Done</span></td><td></td></tr>
+          <tr><td>{day(1)}</td><td><span class="pill holiday">Holiday</span></td><td>Holiday: Rizal Day</td></tr>
+        </tbody>
+      </table>
     {/if}
   </Tour>
 </Modal>

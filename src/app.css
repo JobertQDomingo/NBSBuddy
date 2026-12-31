@@ -160,6 +160,10 @@ p {
   text-decoration: underline;
   cursor: pointer;
 }
+.link:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
 
 kbd {
   display: inline-block;
@@ -222,6 +226,11 @@ kbd {
   line-height: 16px;
 }
 
+.pill.holiday {
+  background: var(--canvas);
+  color: var(--ink); /* its row's text is muted */
+}
+
 /* ---- fields: a 3px ring on focus without moving anything ---- */
 
 input:not([type="checkbox"]),
@@ -246,7 +255,8 @@ textarea:focus {
 input[readonly],
 textarea[readonly],
 select:disabled,
-input:disabled {
+input:disabled,
+textarea:disabled {
   background: var(--surface-alt);
   color: var(--text-muted);
   border-color: var(--text-muted);

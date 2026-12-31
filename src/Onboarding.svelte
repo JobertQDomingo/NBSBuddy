@@ -45,6 +45,7 @@
     ["", "Waiting", "Filed, waiting for approval."],
     ["due", "Due today", "Today isn't fully filed yet."],
     ["act", "Needs action", "Missing, disapproved, or the times don't match the shift."],
+    ["holiday", "Holiday", "You marked it as a day off. Nothing to file."],
   ];
 
   /** Every tile of the row lands on one downbeat, each with its own weight. */

@@ -2,7 +2,7 @@
 //! period's last day, so a future workday with nothing filed is "upcoming", not missing.
 //! One source of truth for the table, the status strip and the day rail.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use chrono::{Datelike, NaiveDate};
 use serde::Serialize;
@@ -14,6 +14,7 @@ pub const DONE: &str = "Done";
 pub const WAITING: &str = "Waiting";
 pub const DUE: &str = "Due today";
 pub const ACTION: &str = "Needs action";
+pub const HOLIDAY: &str = "Holiday";
 const APPROVED: &str = "Approved";
 const DISAPPROVED: &str = "Disapproved";
 
@@ -62,10 +63,16 @@ pub fn fmt_hours(hours: f64) -> String {
 
 // ---- day rows ----
 
+/// Days marked as holidays on this PC: "2026-12-31" -> its name, or "" without one. NBS never sees them.
+pub type Holidays = HashMap<String, String>;
+
 #[derive(Debug, Clone)]
 pub struct DayRow {
     pub date: NaiveDate,
+    /// A weekday that isn't a holiday.
     pub workday: bool,
+    /// Set only on a weekday with nothing filed: a filing always shows its own status instead.
+    pub holiday: Option<String>,
     pub ob: Option<ObFiling>,
     pub cs: Option<CsFiling>,
     pub leave: Option<LeaveFiling>,
@@ -132,15 +139,16 @@ fn clip5(s: &str) -> &str {
     s.get(..5).unwrap_or(s)
 }
 
-pub fn build_day_rows(p: &Period, obs: &[ObFiling], css: &[CsFiling], leaves: &[LeaveFiling]) -> Vec<DayRow> {
+pub fn build_day_rows(p: &Period, obs: &[ObFiling], css: &[CsFiling], leaves: &[LeaveFiling], holidays: &Holidays) -> Vec<DayRow> {
     p.start
         .iter_days()
         .take_while(|d| *d <= p.end)
         .map(|date| {
             let iso = date.format("%Y-%m-%d").to_string();
-            DayRow {
+            let mut row = DayRow {
                 date,
                 workday: is_workday(date),
+                holiday: None,
                 ob: obs.iter().find(|f| f.date.starts_with(&iso) && f.is_voided == 0).cloned(),
                 cs: css.iter().find(|f| f.date.starts_with(&iso) && f.is_voided == 0).cloned(),
                 // A refile beats the disapproved leave it replaces.
@@ -149,12 +157,20 @@ pub fn build_day_rows(p: &Period, obs: &[ObFiling], css: &[CsFiling], leaves: &[
                     .filter(|f| f.date.starts_with(&iso) && f.is_voided == 0)
                     .min_by_key(|f| f.status == DISAPPROVED)
                     .cloned(),
+            };
+            if row.workday && row.filed().is_empty() {
+                row.holiday = holidays.get(&iso).cloned();
+                row.workday = row.holiday.is_none();
             }
+            row
         })
         .collect()
 }
 
 pub fn day_verdict(row: &DayRow, today: NaiveDate) -> &'static str {
+    if row.holiday.is_some() {
+        return HOLIDAY;
+    }
     if !row.disapproved().is_empty() || row.time_status() == TimeStatus::Mismatch {
         return ACTION;
     }
@@ -188,6 +204,9 @@ fn fmt_minutes(m: i32) -> String {
 /// Why a row looks the way it does, in words (colour is never the only signal).
 pub fn day_note(row: &DayRow, today: NaiveDate) -> String {
     let mut parts = Vec::new();
+    if let Some(name) = &row.holiday {
+        parts.push(if name.is_empty() { HOLIDAY.into() } else { format!("{HOLIDAY}: {name}") });
+    }
     if let Some(f) = &row.leave {
         parts.push(leave_name(f));
     }
@@ -224,7 +243,7 @@ pub fn day_note(row: &DayRow, today: NaiveDate) -> String {
     parts.join(" · ")
 }
 
-/// Row wash: danger > attention (due today, late/undertime) > muted (weekend, upcoming).
+/// Row wash: danger > attention (due today, late/undertime) > muted (weekend, holiday, upcoming).
 pub fn row_tone(row: &DayRow, today: NaiveDate) -> &'static str {
     let verdict = day_verdict(row, today);
     if verdict == ACTION {
@@ -257,6 +276,8 @@ pub struct PeriodSummary {
     pub days_expected: usize,
     /// Workdays with a leave that isn't disapproved (whole or half day).
     pub on_leave: usize,
+    /// Weekdays marked as holidays; not in days_expected.
+    pub holidays: usize,
     pub total_hours: f64,
 }
 
@@ -284,12 +305,14 @@ pub fn compute_summary(rows: &[DayRow], today: NaiveDate) -> PeriodSummary {
         days_filed: work.iter().filter(|r| r.missing().is_empty() && r.disapproved().is_empty()).count(),
         days_expected: work.len(),
         on_leave: work.iter().filter(|r| r.leave.as_ref().is_some_and(|f| f.status != DISAPPROVED)).count(),
+        holidays: rows.iter().filter(|r| r.holiday.is_some()).count(),
         total_hours: rows
             .iter()
             .filter_map(|r| r.ob.as_ref())
             .filter(|f| f.status != DISAPPROVED)
             .map(|f| parse_hours(&f.hours_filed))
-            .sum(),
+            .sum::<f64>()
+            + 0.0, // an empty sum is -0.0, which reads "-0 h"
     }
 }
 
@@ -344,13 +367,20 @@ pub fn strip_text(s: &PeriodSummary) -> Strip {
     };
     let mut cutoff = format!("Cutoff {}, {}", s.end.format("%a"), fmt_day(s.end));
     cutoff += &if s.today > s.end { " (passed)".to_string() } else { format!(" · {} left", plural(s.workdays_left, "workday")) };
-    let leave = if s.on_leave > 0 { format!(" ({} on leave)", s.on_leave) } else { String::new() };
+    let mut off = Vec::new();
+    if s.on_leave > 0 {
+        off.push(format!("{} on leave", s.on_leave));
+    }
+    if s.holidays > 0 {
+        off.push(plural(s.holidays, "holiday"));
+    }
+    let off = if off.is_empty() { String::new() } else { format!(" ({})", off.join(", ")) };
     Strip {
         tone,
         headline,
         detail: if items.is_empty() { "No missing, disapproved or mismatched days.".into() } else { items.join(" · ") },
         cutoff,
-        progress: format!("{} of {} workdays filed{leave} · {} h", s.days_filed, s.days_expected, fmt_hours(s.total_hours)),
+        progress: format!("{} of {} workdays filed{off} · {} h", s.days_filed, s.days_expected, fmt_hours(s.total_hours)),
     }
 }
 
@@ -360,7 +390,7 @@ pub fn strip_text(s: &PeriodSummary) -> Strip {
 pub struct RailDay {
     pub date: String,
     pub day: u32,
-    /// done / wait / due / act / up (upcoming: nothing to judge yet)
+    /// done / wait / due / act / holiday / up (upcoming: nothing to judge yet)
     pub kind: &'static str,
     pub today: bool,
     /// A Disapproved filing: the sticker stays, struck through.
@@ -425,7 +455,7 @@ fn first_line(text: &str) -> String {
 }
 
 pub fn rail_days(rows: &[DayRow], today: NaiveDate) -> Vec<RailDay> {
-    let work: Vec<&DayRow> = rows.iter().filter(|r| r.workday).collect();
+    let work: Vec<&DayRow> = rows.iter().filter(|r| r.workday || r.holiday.is_some()).collect();
     work.iter()
         .enumerate()
         .map(|(i, r)| {
@@ -438,6 +468,7 @@ pub fn rail_days(rows: &[DayRow], today: NaiveDate) -> Vec<RailDay> {
                     WAITING => "wait",
                     DUE => "due",
                     ACTION => "act",
+                    HOLIDAY => "holiday",
                     _ => "up",
                 },
                 today: r.date == today,
@@ -511,8 +542,8 @@ fn row_view(row: &DayRow, today: NaiveDate) -> RowView {
     }
 }
 
-pub fn period_view(p: &Period, obs: &[ObFiling], css: &[CsFiling], leaves: &[LeaveFiling], today: NaiveDate) -> PeriodView {
-    let rows = build_day_rows(p, obs, css, leaves);
+pub fn period_view(p: &Period, obs: &[ObFiling], css: &[CsFiling], leaves: &[LeaveFiling], holidays: &Holidays, today: NaiveDate) -> PeriodView {
+    let rows = build_day_rows(p, obs, css, leaves, holidays);
     PeriodView {
         label: period_label(p),
         today: iso(today),
@@ -576,6 +607,7 @@ mod tests {
         DayRow {
             date,
             workday: is_workday(date),
+            holiday: None,
             ob: x.ob.map(|s| ob(x.d, s, x.time_in, x.hours)),
             cs: x.cs.map(|s| cs(x.d, s)),
             leave: None,
@@ -665,14 +697,14 @@ mod tests {
         // A voided leave is gone, as a voided OB/CS is.
         let p = Period { start: day(6), end: day(10) };
         let voided = LeaveFiling { is_voided: 1, ..lv(7, "Approved", "1.000000") };
-        let rows = build_day_rows(&p, &[], &[], &[voided]);
+        let rows = build_day_rows(&p, &[], &[], &[voided], &Holidays::new());
         assert!(rows[1].leave.is_none());
         assert_eq!((day_verdict(&rows[1], t()), day_note(&rows[1], t()).as_str()), (ACTION, "Not filed"));
-        assert_eq!(build_day_rows(&p, &[], &[], &[lv(7, "Approved", "1.000000")])[1].leave.as_ref().unwrap().status, "Approved");
+        assert_eq!(build_day_rows(&p, &[], &[], &[lv(7, "Approved", "1.000000")], &Holidays::new())[1].leave.as_ref().unwrap().status, "Approved");
 
         // Refiled after a disapproval: the refile counts, whichever order NBS sends them in.
         let refiled = [lv(7, "Disapproved", "1.000000"), lv(7, "For Approval", "1.000000")];
-        assert_eq!(build_day_rows(&p, &[], &[], &refiled)[1].leave.as_ref().unwrap().status, "For Approval");
+        assert_eq!(build_day_rows(&p, &[], &[], &refiled, &Holidays::new())[1].leave.as_ref().unwrap().status, "For Approval");
     }
 
     fn period() -> Vec<DayRow> {
@@ -719,6 +751,37 @@ mod tests {
     }
 
     #[test]
+    fn holidays() {
+        let p = Period { start: day(6), end: day(11) }; // Mon to Sat; today is Wed the 8th
+        let marks: Holidays = [(6, ""), (7, "Rizal Day"), (10, ""), (11, "Weekend")].map(|(d, n)| (iso(day(d)), n.to_string())).into();
+        let v = period_view(&p, &[], &[], &[], &marks, t());
+        let seen: Vec<_> = v.rows.iter().map(|r| (r.verdict, r.note.as_str(), r.tone)).collect();
+        assert_eq!(seen[0], (HOLIDAY, "Holiday", "muted"));
+        assert_eq!(seen[1], (HOLIDAY, "Holiday: Rizal Day", "muted"));
+        assert_eq!(seen[4], (HOLIDAY, "Holiday", "muted")); // marked in advance
+        assert_eq!(seen[5], ("", "", "muted")); // a weekend is never a holiday
+        assert_eq!(v.rail.iter().map(|d| d.kind).collect::<Vec<_>>(), ["holiday", "holiday", "due", "up", "holiday"]);
+        assert!(v.rail[4].cutoff);
+        assert_eq!(v.strip.headline, "Today isn't filed yet"); // the past holidays need no action
+        assert_eq!(v.strip.progress, "0 of 2 workdays filed (3 holidays) · 0 h");
+        assert!(v.strip.cutoff.ends_with("2 workdays left"), "{}", v.strip.cutoff);
+
+        // Any filing on a marked day wins, so a disapproved one or a missing half never hides.
+        for (obs, leaves, note) in [
+            (vec![ob(7, "Approved", "08:00:00", "10")], vec![], "CS not filed"),
+            (vec![], vec![lv(7, "Disapproved", "1.0")], "Vacation Leave · Leave disapproved, refile in NBS"),
+        ] {
+            let v = period_view(&p, &obs, &[], &leaves, &marks, t());
+            assert_eq!((v.rows[1].verdict, v.rows[1].note.as_str()), (ACTION, note));
+        }
+        let voided = ObFiling { is_voided: 1, ..ob(7, "Approved", "08:00:00", "10") };
+        assert_eq!(period_view(&p, &[voided], &[], &[], &marks, t()).rows[1].verdict, HOLIDAY);
+
+        let rows = build_day_rows(&p, &[], &[], &[lv(8, "Approved", "1.0")], &marks);
+        assert_eq!(strip_text(&compute_summary(&rows, t())).progress, "1 of 2 workdays filed (1 on leave, 3 holidays) · 0 h");
+    }
+
+    #[test]
     fn rail_and_view() {
         let mut rows = period();
         rows.push(row(R { cs: Some("Disapproved"), ..r(9) }));
@@ -731,7 +794,7 @@ mod tests {
 
         let p = make_period(2026, 7, 1).unwrap();
         let obs = [ob(6, "For Approval", "08:00:00", "10.000000")];
-        let v = period_view(&p, &obs, &[cs(6, "Approved")], &[lv(7, "Approved", "1.000000")], t());
+        let v = period_view(&p, &obs, &[cs(6, "Approved")], &[lv(7, "Approved", "1.000000")], &Holidays::new(), t());
         assert_eq!(v.rows.len(), 15);
         let mon = &v.rows[5];
         assert_eq!((mon.label.as_str(), mon.ob_time.as_str(), mon.hours.as_str()), ("Mon Jul 6", "08:00–18:00", "10"));
@@ -745,7 +808,7 @@ mod tests {
         assert_eq!((tue.reasons.as_str(), tue.reasons_tip.as_str()), ("Leave: Family trip", "Leave reason:\nFamily trip"));
         assert_eq!(v.rail.iter().find(|d| d.day == 7).unwrap().tip, "Tue Jul 7 · Vacation Leave");
 
-        let half = period_view(&p, &[], &[], &[lv(7, "For Approval", "0.500000")], t());
+        let half = period_view(&p, &[], &[], &[lv(7, "For Approval", "0.500000")], &Holidays::new(), t());
         assert_eq!(half.rows[6].leave, "Vacation Leave (half day) · For Approval");
         assert_eq!(half.rows[6].status_tip, "OB: not filed\nCS: not filed\nLeave: For Approval · Vacation Leave (half day)");
     }

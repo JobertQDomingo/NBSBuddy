@@ -17,6 +17,8 @@
     el.showModal();
     // Ctrl+Enter submits the dialog's form from any field, even a multi-line reason.
     el.addEventListener("keydown", (e) => {
+      // A held Enter opened this dialog or already pressed a button: never let it press the next one.
+      if (e.key === "Enter" && e.repeat && (e.ctrlKey || !(e.target instanceof HTMLTextAreaElement))) return e.preventDefault();
       const form = (e.target as HTMLElement).closest("form");
       if (e.key !== "Enter" || !e.ctrlKey || !form) return;
       e.preventDefault();
