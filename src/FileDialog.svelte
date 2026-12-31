@@ -46,17 +46,18 @@
   let confirmWeekend = $state(false);
   let deleting = $state<string[] | null>(null); // kinds ticked in the delete confirm
 
-  let savedHoliday = $state<string | null>(null); // this date's saved mark: its name, "" without one, null when unmarked
-  let holidayOn = $state(false);
-  let holidayName = $state("");
+  let savedHoliday = $state<string | null>(untrack(() => holidays.get()[initialDate] ?? null)); // this date's saved mark: its name, "" without one, null when unmarked
+  let holidayOn = $state(untrack(() => savedHoliday !== null));
+  let holidayName = $state(untrack(() => savedHoliday ?? ""));
+  let cancelButton: HTMLButtonElement | undefined = $state();
 
   const row = $derived(rowFor(date));
   const ob = $derived(row?.ob ?? null);
   const cs = $derived(row?.cs ?? null);
   const filedView = $derived(!!(ob && cs)); // nothing left to file: show what NBS has
   const weekend = $derived([0, 6].includes(parseIso(date).getDay()));
-  // No row (not loaded, or another period): what NBS has is unknown, so only a saved mark counts.
-  const canMark = $derived(!weekend && (row ? !ob && !cs && !row.leave : savedHoliday !== null));
+  // No row (not loaded, or another period): what NBS has is unknown, so keep a saved mark, or a switch already on.
+  const canMark = $derived(!weekend && (row ? !ob && !cs && !row.leave : savedHoliday !== null || holidayOn));
   const holiday = $derived(canMark && holidayOn);
   const marked = $derived(canMark && savedHoliday !== null);
   /** What the main button does to the holiday mark; empty when it files, or when there's nothing to save. */
@@ -193,8 +194,9 @@
     await onholiday(date, name); // stay busy until the board reloads, so a double-click on Remove holiday can't file
     savedHoliday = name;
     busy = false;
+    if (name !== null) return; // marking closed this dialog; another may be open by now
     await tick();
-    document.getElementById("f-holiday")?.focus(); // the button lost focus while disabled
+    cancelButton?.focus(); // the button lost focus while disabled; on Cancel, a second Enter can't file
   }
 
   function submit(e: SubmitEvent) {
@@ -317,7 +319,7 @@
         </button>
       {/if}
       <!-- svelte-ignore a11y_autofocus -->
-      <button type="button" class="btn" onclick={onclose} disabled={busy} autofocus={viewOnly}>{viewOnly ? "Close" : "Cancel"}</button>
+      <button type="button" class="btn" bind:this={cancelButton} onclick={onclose} disabled={busy} autofocus={viewOnly}>{viewOnly ? "Close" : "Cancel"}</button>
     </footer>
   </form>
 </Modal>

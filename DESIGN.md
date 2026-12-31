@@ -144,6 +144,9 @@ components:
   status-pill-due-today:
     backgroundColor: "{colors.lemon}"
     textColor: "{colors.ink}"
+  status-pill-holiday:
+    backgroundColor: "{colors.canvas}"
+    textColor: "{colors.ink}"
   status-pill-needs-action:
     backgroundColor: "{colors.tomato}"
     textColor: "{colors.ink}"
@@ -218,10 +221,10 @@ Tokens and shared components live in [src/app.css](src/app.css); each screen is 
 - **Tomato** (#ff5a4e): Needs action, error notes, and the danger headline.
 
 ### Row washes (the Note column always says why in words)
-- **#ebe4ff:** weekend and upcoming rows (text recedes to muted).
+- **#ebe4ff:** weekend, holiday and upcoming rows (text recedes to muted).
 - **#fff09a:** late, undertime, and due-today rows.
 - **#ffcdc6:** needs-action rows.
-- Precedence: needs action > due today or late/undertime > weekend or upcoming > plain.
+- Precedence: needs action > due today or late/undertime > weekend, holiday or upcoming > plain.
 
 ### Interaction
 - **Indigo** (#3d2bff): 3px focus rings, the selected-row outline, the focused table frame, and the calendar selection (white text on it). Never used for status or decoration.
@@ -275,7 +278,7 @@ All cards share one label column.
 **Onboarding** (first run, inside the fixed window) is a two-column grid (320px and up to 620px), centered, with a 64px gap and 32px padding:
 1. **Buddy** at 300px, tilted -6deg, right-aligned in the first column.
 2. **The bubble:** a white card (5px shadow, 480px minimum height, 36px x 40px padding) with a tail on its left edge pointing at Buddy. It holds one step at a time, then the footer: step dots on the left (14px squares, 4px radius, Lemon for the current step), a **Back** link from the second step on, and one primary button that reads **Next** and finally **Sign in**. It stays one button so keyboard focus stays put; the arrow keys also step.
-3. **The four steps:** hello, with today's line and today's real period as a row of day tiles (today Lemon with a 4px border, upcoming dashed, CUTOFF on the last workday); ZeroTier, with a live "NBS is reachable" check (Mint, or Tomato with Check again); read the board (the four verdict pills, then how to file and delete); meet the buttons (the three header icons in 40px tiles with their keycaps, then Ctrl + Enter).
+3. **The four steps:** hello, with today's line and today's real period as a row of day tiles (today Lemon with a 4px border, upcoming dashed, CUTOFF on the last workday); ZeroTier, with a live "NBS is reachable" check (Mint, or Tomato with Check again); read the board (the five verdict pills, then how to file and delete); meet the buttons (the three header icons in 40px tiles with their keycaps, then Ctrl + Enter).
 
 **The download page** is one long column, 1280px max with a `clamp(16px, 3vw, 40px)` gutter. Sections are told apart by their ground, not by rules: lilac canvas (hero, what you get, close), Surface Alt (how fast, install) and white Surface (is it safe). Section padding is `clamp(80px, 11vw, 170px)`. Asymmetric two-column grids pair Buddy's answer with the real app; captures and stickers sit at slight tilts (1-3deg either way), and the four verdict stickers are pinned over the board capture. At 900px every grid becomes one column, the nav links hide and the pins become a plain list; at 520px the type steps down.
 - **Captures** are the real app screens (board, File CS/OB, sign-in, Settings) rendered at 2x with sample data, in `docs/assets/*.webp`, each with a `.webp.json` stating its origin. The footer says "Screens show sample data."
