@@ -264,12 +264,13 @@ The window is a fixed 1133×778 (it can't be resized or maximized), laid out as 
 The File CS/OB dialog is one column with 16px margins and 12px gaps, at least 480px wide:
 1. The title.
 2. A subtitle note, which turns into a lemon sticker when it needs attention.
-3. A **Day and shift** card (4px shadow): the date, the shift dropdown, and the time row ("07:30 to 17:30 · **10** hours").
-4. A **Reasons** card (4px shadow): OB and CS reason fields that auto-grow from 1 to 12 lines.
-5. A tomato error sticker.
-6. A tomato **Delete OB/CS…** button at the left when the date has a filing still *For Approval*, then the lemon **File CS/OB** and **Cancel** at the right. On a fully filed date every field is read-only and only Delete and **Close** remain.
+3. On a weekday with nothing filed, a **Holiday** card: a checkbox switch, plus an optional name once it is on. While on, everything below except the date is disabled and the primary button reads **Mark as holiday**, **Save name** or **Remove holiday** (toggle off on a marked day).
+4. A **Day and shift** card (4px shadow): the date, the shift dropdown, and the time row ("07:30 to 17:30 · **10** hours").
+5. A **Reasons** card (4px shadow): OB and CS reason fields that auto-grow from 1 to 12 lines.
+6. A tomato error sticker.
+7. A tomato **Delete OB/CS…** button at the left when the date has a filing still *For Approval*, then the lemon **File CS/OB** and **Cancel** at the right. On a fully filed date every field is read-only and only Delete and **Close** remain.
 
-Both cards share one label column.
+All cards share one label column.
 
 **Onboarding** (first run, inside the fixed window) is a two-column grid (320px and up to 620px), centered, with a 64px gap and 32px padding:
 1. **Buddy** at 300px, tilted -6deg, right-aligned in the first column.
@@ -321,6 +322,7 @@ One verdict per day, painted as a sticker centered in the Status cell. It has a 
 - **Done** (Mint): OB and CS are both approved, plus the leave if there is one. A whole-day leave stands in for OB and CS.
 - **Waiting** (white): filed and awaiting approval.
 - **Due today** (Lemon): today, not fully filed.
+- **Holiday** (Lilac Canvas): a weekday marked as a holiday on this PC, with nothing filed. Its row takes the weekend wash.
 - **Needs action** (Tomato): a past workday missing OB or CS, a disapproved filing (leave included), or a time mismatch.
 
 Weekend and upcoming days get no pill. The tooltip shows the OB and CS statuses and the customer, then the leave when there is one. Leave is read from NBS only; the app never files it.
@@ -331,6 +333,7 @@ Weekend and upcoming days get no pill. The tooltip shows the OB and CS statuses 
 - **Day rail:** one 32×42 tile per workday, 5px apart, each with a 2px shadow.
   - Done is Mint, Waiting is white, and Needs action is Tomato with a 3px outline.
   - Today is white with a 4px outline.
+  - A holiday is Lilac Canvas with a solid outline.
   - Upcoming tiles are dashed and transparent, with no shadow.
   - A **disapproved day is struck through** with a 2.5px round-cap diagonal, not removed.
   - The cutoff tile carries an Ink tag with Lemon "CUTOFF" text.

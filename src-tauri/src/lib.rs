@@ -14,7 +14,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use nbs::{AppError, FileOutcome, FileRequest, Me, Nbs, Profile, Res};
-use summary::PeriodView;
+use summary::{Holidays, PeriodView};
 
 #[tauri::command]
 async fn server_reachable(nbs: State<'_, Nbs>) -> Res<bool> {
@@ -68,13 +68,13 @@ async fn profile(nbs: State<'_, Nbs>) -> Res<Profile> {
 }
 
 #[tauri::command]
-async fn load_period(nbs: State<'_, Nbs>, year: i32, month: u32, half: u32) -> Res<PeriodView> {
+async fn load_period(nbs: State<'_, Nbs>, year: i32, month: u32, half: u32, holidays: Holidays) -> Res<PeriodView> {
     let p = summary::make_period(year, month, half).ok_or_else(|| AppError::input("That payroll period doesn't exist."))?;
     let (from, to) = (p.start.format("%Y-%m-%d").to_string(), p.end.format("%Y-%m-%d").to_string());
     let obs = nbs.ob_filings(&from, &to).await?;
     let css = nbs.cs_filings(&from, &to).await?;
     let leaves = nbs.leave_filings(&from, &to).await?;
-    Ok(summary::period_view(&p, &obs, &css, &leaves, chrono::Local::now().date_naive()))
+    Ok(summary::period_view(&p, &obs, &css, &leaves, &holidays, chrono::Local::now().date_naive()))
 }
 
 #[derive(Serialize)]

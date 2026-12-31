@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { untrack } from "svelte";
-  import { api, defaults, DEFAULTS, type FileOutcome, type Row, type ShiftOption } from "./lib/api";
+  import { tick, untrack } from "svelte";
+  import { api, defaults, DEFAULTS, holidays, type FileOutcome, type Row, type ShiftOption } from "./lib/api";
   import { dayLabel, parseIso } from "./lib/period";
   import Modal from "./Modal.svelte";
   import Confirm from "./Confirm.svelte";
@@ -13,6 +13,7 @@
     onclose,
     onfiled,
     ondeleted,
+    onholiday,
     onerror,
     onsettings,
   }: {
@@ -25,6 +26,8 @@
     /** note is empty when something failed (the dialog stays open). */
     onfiled: (date: string, note: string) => void;
     ondeleted: (date: string, kinds: string[]) => void;
+    /** name is null when the mark was removed. Resolves once the board has reloaded. */
+    onholiday: (date: string, name: string | null) => Promise<void>;
     onerror: (e: unknown) => string;
     onsettings: () => void;
   } = $props();
@@ -43,11 +46,26 @@
   let confirmWeekend = $state(false);
   let deleting = $state<string[] | null>(null); // kinds ticked in the delete confirm
 
+  let savedHoliday = $state<string | null>(null); // this date's saved mark: its name, "" without one, null when unmarked
+  let holidayOn = $state(false);
+  let holidayName = $state("");
+
   const row = $derived(rowFor(date));
   const ob = $derived(row?.ob ?? null);
   const cs = $derived(row?.cs ?? null);
   const filedView = $derived(!!(ob && cs)); // nothing left to file: show what NBS has
   const weekend = $derived([0, 6].includes(parseIso(date).getDay()));
+  // No row (not loaded, or another period): what NBS has is unknown, so only a saved mark counts.
+  const canMark = $derived(!weekend && (row ? !ob && !cs && !row.leave : savedHoliday !== null));
+  const holiday = $derived(canMark && holidayOn);
+  const marked = $derived(canMark && savedHoliday !== null);
+  /** What the main button does to the holiday mark; empty when it files, or when there's nothing to save. */
+  const holidayAction = $derived.by(() => {
+    if (holiday && !marked) return "Mark as holiday";
+    if (holiday && holidayName.trim() !== savedHoliday) return "Save name";
+    return marked && !holiday ? "Remove holiday" : "";
+  });
+  const viewOnly = $derived(filedView || (holiday && !holidayAction)); // no main button, just Close
   const deletable = $derived([ob?.deletable ? "OB" : "", cs?.deletable ? "CS" : ""].filter(Boolean));
   const shift = $derived(shifts.find((s) => s.id === shiftId));
   const ownCustomer = $derived(start.customer !== DEFAULTS.customer);
@@ -65,7 +83,12 @@
 
   $effect(() => {
     const d = date;
-    untrack(() => loadShifts(d));
+    untrack(() => {
+      savedHoliday = holidays.get()[d] ?? null;
+      holidayOn = savedHoliday !== null;
+      holidayName = savedHoliday ?? "";
+      loadShifts(d);
+    });
   });
 
   async function loadShifts(d: string) {
@@ -101,7 +124,7 @@
   });
 
   const problem = $derived.by(() => {
-    if (filedView) return "";
+    if (filedView || holiday || marked) return "";
     if (!shift) return shifts.length || !date ? "Pick a shift." : "";
     if (!timeIn) return "Enter a time in, like 07:30.";
     if (!timeOut) return "Enter a time out, like 17:30.";
@@ -118,7 +141,8 @@
       else if (ob || cs) {
         const [kind, f] = ob ? ["OB", ob] : ["CS", cs!];
         out.push(`${kind} is already filed (${f.status}), so only ${kind === "OB" ? "CS" : "OB"} will be filed.`);
-      } else if (!row.leave) out.push("Nothing filed for this date yet.");
+      } else if (marked) out.push("Marked as a holiday on this PC, so there's nothing to file.");
+      else if (!row.leave) out.push("Nothing filed for this date yet.");
       const bad = [ob?.status === "Disapproved" ? "OB" : "", cs?.status === "Disapproved" ? "CS" : ""].filter(Boolean);
       if (bad.length)
         out.push(`${bad.join(" and ")} ${bad.length === 1 ? "was" : "were"} disapproved: refile in NBS, since NBSBuddy skips dates that already have a filing.`);
@@ -161,9 +185,22 @@
     }
   }
 
+  async function saveHoliday() {
+    const name = holiday ? holidayName.trim() : null;
+    busy = true;
+    error = "";
+    holidays.set(date, name);
+    await onholiday(date, name); // stay busy until the board reloads, so a double-click on Remove holiday can't file
+    savedHoliday = name;
+    busy = false;
+    await tick();
+    document.getElementById("f-holiday")?.focus(); // the button lost focus while disabled
+  }
+
   function submit(e: SubmitEvent) {
     e.preventDefault();
-    if (problem || busy || filedView) return; // Ctrl+Enter submits even a fully filed day's form
+    if (problem || busy || viewOnly) return; // Ctrl+Enter submits even a fully filed day's form
+    if (holidayAction) return void saveHoliday();
     if (weekend) confirmWeekend = true;
     else file();
   }
@@ -193,6 +230,19 @@
     <h2 class="display">File CS/OB</h2>
     {#if note}<p class="note" class:sticker={noteTone} class:attention={noteTone}>{note}</p>{/if}
 
+    {#if canMark}
+      <div class="card holiday">
+        <label class="switch">
+          <input id="f-holiday" type="checkbox" role="switch" bind:checked={holidayOn} disabled={busy} />
+          <span><b>Holiday</b> <span class="muted">· no filing needed this day</span></span>
+        </label>
+        {#if holiday}
+          <label for="f-name">Name</label>
+          <input id="f-name" bind:value={holidayName} maxlength="60" placeholder="Optional, like Rizal Day" autocomplete="off" disabled={busy} />
+        {/if}
+      </div>
+    {/if}
+
     <fieldset class="card">
       <legend class="overline">Day and shift</legend>
       <label for="f-date">Date</label>
@@ -202,7 +252,7 @@
       {#if filedView}
         <input id="f-shift" value={cs?.shift ?? ""} readonly />
       {:else}
-        <ShiftPicker id="f-shift" {shifts} value={shiftId} disabled={busy || !shifts.length} onpick={pickShift} />
+        <ShiftPicker id="f-shift" {shifts} value={shiftId} disabled={busy || holiday || !shifts.length} onpick={pickShift} />
         <p class="hint muted">Type to search, like 730, 8-6 or night.</p>
       {/if}
 
@@ -214,16 +264,16 @@
           <input value={ob?.time_out ?? ""} readonly aria-label="OB time out" />
           <b class="hours">{ob?.hours ?? ""}</b>
         {:else}
-          <input id="f-in" type="time" bind:value={timeIn} aria-label="OB time in" aria-invalid={!timeIn && !!shift} disabled={busy} />
+          <input id="f-in" type="time" bind:value={timeIn} aria-label="OB time in" aria-invalid={!holiday && !timeIn && !!shift} disabled={busy || holiday} />
           <span class="muted">to</span>
-          <input type="time" bind:value={timeOut} aria-label="OB time out" aria-invalid={!!shift && (!timeOut || !hours)} disabled={busy} />
+          <input type="time" bind:value={timeOut} aria-label="OB time out" aria-invalid={!holiday && !!shift && (!timeOut || !hours)} disabled={busy || holiday} />
           <b class="hours">{hours ? String(hours) : ""}</b>
         {/if}
         <span class="muted">hours</span>
       </div>
     </fieldset>
 
-    <fieldset class="card">
+    <fieldset class="card" disabled={holiday}>
       <legend class="overline">Reasons and customer</legend>
       <label for="f-ob">OB reason</label>
       {#if filedView}
@@ -260,12 +310,14 @@
         </button>
       {/if}
       <span class="grow"></span>
-      {#if !filedView}
+      {#if !viewOnly}
         <!-- svelte-ignore a11y_autofocus -->
-        <button class="btn primary" type="submit" disabled={busy || !!problem} autofocus title="Ctrl+Enter">{busy ? "Filing…" : "File CS/OB"}</button>
+        <button class="btn primary" type="submit" disabled={busy || !!problem} autofocus title="Ctrl+Enter">
+          {holidayAction || (busy ? "Filing…" : "File CS/OB")}
+        </button>
       {/if}
       <!-- svelte-ignore a11y_autofocus -->
-      <button type="button" class="btn" onclick={onclose} disabled={busy} autofocus={filedView}>{filedView ? "Close" : "Cancel"}</button>
+      <button type="button" class="btn" onclick={onclose} disabled={busy} autofocus={viewOnly}>{viewOnly ? "Close" : "Cancel"}</button>
     </footer>
   </form>
 </Modal>
@@ -316,7 +368,8 @@
   .note.sticker {
     color: var(--ink);
   }
-  fieldset {
+  fieldset,
+  .holiday {
     margin: 0;
     padding: 12px 14px 14px;
     box-shadow: var(--shadow-3);
@@ -331,7 +384,14 @@
     grid-column: 1 / -1;
     padding: 0;
   }
+  .switch {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
   fieldset label,
+  .holiday label:not(.switch),
   .label {
     font-weight: 600;
   }

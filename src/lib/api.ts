@@ -49,7 +49,7 @@ export type Profile = {
 };
 
 export type Tone = "" | "danger" | "attention" | "success" | "muted";
-export type Verdict = "" | "Done" | "Waiting" | "Due today" | "Needs action";
+export type Verdict = "" | "Done" | "Waiting" | "Due today" | "Needs action" | "Holiday";
 
 export type Filing = {
   status: string;
@@ -66,6 +66,7 @@ export type Row = {
   date: string;
   label: string;
   today: boolean;
+  /** A weekday that isn't marked as a holiday. */
   workday: boolean;
   verdict: Verdict;
   tone: Tone;
@@ -85,7 +86,7 @@ export type Row = {
 export type RailDay = {
   date: string;
   day: number;
-  kind: "done" | "wait" | "due" | "act" | "up";
+  kind: "done" | "wait" | "due" | "act" | "holiday" | "up";
   today: boolean;
   struck: boolean;
   cutoff: boolean;
@@ -116,7 +117,8 @@ export const api = {
   login: (username: string, password: string, remember: boolean) => call<Me>("login", { username, password, remember }),
   logout: () => call<void>("logout"),
   profile: () => call<Profile>("profile"),
-  loadPeriod: (year: number, month: number, half: number) => call<PeriodView>("load_period", { year, month, half }),
+  loadPeriod: (year: number, month: number, half: number) =>
+    call<PeriodView>("load_period", { year, month, half, holidays: holidays.get() }),
   shiftsFor: (date: string) => call<ShiftOption[]>("shifts_for", { date }),
   customers: () => call<string[]>("customers"),
   fileDay: (request: FileRequest) => call<FileOutcome>("file_day", { request }),
@@ -140,6 +142,24 @@ export const local = {
     } catch {
       /* private mode / blocked storage: fine */
     }
+  },
+};
+
+/** Days marked as holidays on this PC: ISO date -> name ("" without one). NBS never sees them. */
+export const holidays = {
+  get(): Record<string, string> {
+    try {
+      return JSON.parse(local.get("holidays", "{}"));
+    } catch {
+      return {};
+    }
+  },
+  /** null removes the mark. */
+  set(date: string, name: string | null) {
+    const all = holidays.get();
+    if (name === null) delete all[date];
+    else all[date] = name;
+    local.set("holidays", JSON.stringify(all));
   },
 };
 
